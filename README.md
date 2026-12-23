@@ -9,11 +9,11 @@
 | Pillar | What PaperTrade Arena Simulates | Module |
 | --- | --- | --- |
 | **QuantCheck Graduation Gate** | Validates `AuditReport v1.0.0` JSON (`verdict == "PASS"`, zero `CRITICAL`/`HIGH` findings, no ruin) before admitting strategies. Explicit overrides supported for research (`allow_warning`, `allow_unverified`). | `papertrade/gate.py` |
-| **L1/L2 Order Book** | Sorted best-first depth levels, mid/spread/imbalance computation, taker **depth walking** with optional partial fills, and liquidity consumption across same-tick orders. | `papertrade/orderbook.py` |
-| **Queue Priority (Maker)** | Resting limit orders join behind displayed size (`ahead_qty`), drained causally by opposing aggressive tape volume or immediate fill on price-through crosses. | `papertrade/orderbook.py` |
-| **Latency Jitter** | Explicit `SeedSequence` base latency + symmetric jitter clipped at `0 ms`, discretely mapped onto feed tick arrival (`activate_seq`). | `papertrade/latency.py` |
-| **Event-Driven Replay Engine** | Tracks cash, positions, open/pending/partial/filled orders, maker/taker fees, arrival-mid slippage (bps), equity curve, max drawdown, Sharpe, fill ratio, and turnover with strict finite JSON output. | `papertrade/engine.py` |
-| **FastAPI & CLI** | Offline REST API (`GET /api/health`, `POST /api/graduate`, `POST /api/sessions`, `GET /api/sessions/{id}`, `POST /api/sessions/{id}/step`) and reproducible CLI runner. | `papertrade/api.py`, `papertrade/cli.py` |
+| **L1/L2 Order Book & FIFO Queues** | Sorted best-first depth levels, taker **depth walking** with partial fills, and exact multi-order **FIFO price-time queue contention** (`resolve_price_level_queue`) preserving `ahead(o_j) = external_ahead + sum_{m<j} remaining(o_m)` without double-counting prints. | `papertrade/orderbook.py` |
+| **Cancel-in-Flight Latency** | Both submissions and cancellations obey deterministic `SeedSequence` transit latency (`PENDING_CANCEL` until `cancel_activate_seq`), modeling **adverse-selection fills** while a cancel is in flight and queue-jump advancement once cancelled. | `papertrade/latency.py`, `papertrade/engine.py` |
+| **Sandboxed Strategy Adapter** | Runs graduated QuantCheck Python strategies (`generate_signals`) inside isolated `python -I` subprocesses with AST security gate, scrubbed env + native thread caps, and `25%/50%/75%` truncation + future-bar perturbation checks. | `papertrade/strategy.py` |
+| **Historical L2 CSV Loader** | Strict UTC/ISO8601, monotonic `seq`, non-crossed book, and multi-level depth loader (`load_l2_csv`) alongside the deterministic synthetic L2 feed. | `papertrade/loader.py`, `papertrade/feed.py` |
+| **SQLite Persistence, API & CLI** | Durable SQLite `SessionStore` (finite JSON, `allow_nan=False`), FastAPI endpoints (`GET /api/sessions`, `POST /api/sessions`, `POST /api/graduate`, `POST /api/sessions/{id}/step`), and CLI supporting `--strategy-file` & `--l2-csv`. | `papertrade/store.py`, `papertrade/api.py`, `papertrade/cli.py` |
 
 ---
 
@@ -23,18 +23,20 @@
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt pytest ruff
 
-# Run a deterministic L2 replay from the CLI
-.venv/bin/python -m papertrade.cli --seed 42 --ticks 200 --order-type MARKET
-
-# Gate admission using a QuantCheck PASS AuditReport JSON
+# Run a graduated QuantCheck strategy on the synthetic L2 order book
 .venv/bin/python -m papertrade.cli \
   --audit-report ../quantcheck/resources/reports/sample_pass_audit_report.json \
+  --strategy-file ../quantcheck/resources/reference/pass_regime_trend.py \
+  --strategy-params '{"fast": 10, "slow": 40}' \
   --seed 42 --ticks 200
+
+# Replay a historical L2 CSV snapshot file
+.venv/bin/python -m papertrade.cli --l2-csv path/to/l2.csv --order-type LIMIT
 
 # Run the FastAPI server locally
 .venv/bin/uvicorn papertrade.api:app --reload --port 8010
 
-# Run lint & tests
+# Run lint & tests (16 tests)
 .venv/bin/ruff check .
 .venv/bin/pytest -v
 ```
