@@ -23,6 +23,7 @@ class OrderStatus(StrEnum):
     PENDING_LATENCY = "PENDING_LATENCY"
     OPEN = "OPEN"
     PARTIALLY_FILLED = "PARTIALLY_FILLED"
+    PENDING_CANCEL = "PENDING_CANCEL"
     FILLED = "FILLED"
     CANCELLED = "CANCELLED"
     REJECTED = "REJECTED"
@@ -48,7 +49,7 @@ class OrderBookSnapshot(BaseModel):
 
 
 class Order(BaseModel):
-    """Simulated order with explicit latency arrival and queue-priority tracking."""
+    """Simulated order with explicit latency arrival, cancel transit, and queue-priority tracking."""
 
     id: str
     symbol: str
@@ -57,11 +58,15 @@ class Order(BaseModel):
     quantity: float = Field(gt=0.0)
     limit_price: float | None = Field(default=None, gt=0.0)
     submitted_seq: int = Field(ge=0)
+    submit_counter: int = Field(default=0, ge=0)
     activate_seq: int = Field(ge=0)
     latency_ms: float = Field(ge=0.0)
+    cancel_requested_seq: int | None = Field(default=None, ge=0)
+    cancel_activate_seq: int | None = Field(default=None, ge=0)
     arrival_mid: float = Field(gt=0.0)
     filled_qty: float = Field(default=0.0, ge=0.0)
     ahead_qty: float = Field(default=0.0, ge=0.0)
+    arrived: bool = False
     status: OrderStatus = OrderStatus.PENDING_LATENCY
 
     @property
