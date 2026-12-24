@@ -51,6 +51,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base-latency-ms", type=float, default=25.0)
     parser.add_argument("--jitter-ms", type=float, default=15.0)
     parser.add_argument("--l2-csv", type=Path, default=None, help="Optional historical L2 snapshot CSV")
+    parser.add_argument("--bundle", type=Path, default=None, help="QuantCheck graduation-bundle JSON path")
     parser.add_argument("--strategy-file", type=Path, default=None, help="Graduated QuantCheck Python strategy")
     parser.add_argument("--strategy-params", default="{}", help="JSON dict of strategy params")
     parser.add_argument("--audit-report", type=Path, default=None, help="Path to QuantCheck AuditReport JSON")
@@ -59,9 +60,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output-md", type=Path, default=None)
     args = parser.parse_args(argv)
 
-    if args.audit_report is not None:
-        report = json.loads(args.audit_report.read_text(encoding="utf-8"))
-        gate = verify_quantcheck_report(report, allow_unverified=args.allow_unverified)
+    bundle_code: str | None = None
+    bundle_params: dict[str, object] | None = None
+    audit_report_data: dict[str, object] | None = None
+
+    if args.bundle is not None:
+        bundle = json.loads(args.bundle.read_text(encoding="utf-8"))
+        audit_report_data = bundle.get("audit_report")
+        bundle_code = bundle.get("strategy_code") or None
+        bundle_params = bundle.get("default_params") if isinstance(bundle.get("default_params"), dict) else {}
+    elif args.audit_report is not None:
+        audit_report_data = json.loads(args.audit_report.read_text(encoding="utf-8"))
+
+    if audit_report_data is not None:
+        gate = verify_quantcheck_report(audit_report_data, allow_unverified=args.allow_unverified)
         if not gate.admitted:
             print(f"REJECTED by QuantCheck gate: {'; '.join(gate.reasons)}")
             return 2
@@ -84,10 +96,18 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     engine = ArenaEngine(cfg)
-    if args.strategy_file is not None:
-        code = args.strategy_file.read_text(encoding="utf-8")
-        params = json.loads(args.strategy_params)
-        signals = run_strategy_signals_sandboxed(code, feed, params=params)
+    strat_code = (
+        args.strategy_file.read_text(encoding="utf-8")
+        if args.strategy_file is not None
+        else bundle_code
+    )
+    if strat_code is not None:
+        params = (
+            json.loads(args.strategy_params)
+            if args.strategy_file is not None or args.strategy_params != "{}"
+            else (bundle_params or {})
+        )
+        signals = run_strategy_signals_sandboxed(strat_code, feed, params=params)
         result = engine.run_signal_replay(
             feed,
             signals,
