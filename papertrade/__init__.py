@@ -16,6 +16,7 @@ from papertrade.models import (
     Side,
 )
 from papertrade.orderbook import SimulatedOrderBook
+from papertrade.portfolio import MultiAssetArenaEngine, PortfolioConfig, PortfolioResult
 from papertrade.store import SessionStore
 from papertrade.strategy import (
     StrategyExecutionError,
@@ -35,10 +36,13 @@ __all__ = [
     "L2Level",
     "L2Tick",
     "LatencyModel",
+    "MultiAssetArenaEngine",
     "Order",
     "OrderBookSnapshot",
     "OrderStatus",
     "OrderType",
+    "PortfolioConfig",
+    "PortfolioResult",
     "SessionStore",
     "Side",
     "SimulatedOrderBook",
