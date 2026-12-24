@@ -23,7 +23,7 @@ from papertrade.strategy import (
 
 app = FastAPI(
     title="PaperTrade Arena API",
-    version="0.2.0",
+    version="0.2.1",
     description="Microstructure-aware L1/L2 forward-testing sandbox with QuantCheck graduation gate.",
 )
 
@@ -67,7 +67,7 @@ class StepOrderRequest(BaseModel):
 
 @app.get("/api/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "service": "papertrade-arena", "version": "0.2.0"}
+    return {"status": "ok", "service": "papertrade-arena", "version": "0.2.1"}
 
 
 @app.post("/api/graduate", response_model=GraduationResult)

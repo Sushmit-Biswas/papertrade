@@ -23,7 +23,10 @@
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt pytest ruff
 
-# Run a graduated QuantCheck strategy on the synthetic L2 order book
+# Run directly from a QuantCheck UI "Graduate to PaperTrade" bundle JSON
+.venv/bin/python -m papertrade.cli --bundle path/to/papertrade_bundle.json --seed 42 --ticks 200
+
+# Or pass a QuantCheck AuditReport and strategy file separately
 .venv/bin/python -m papertrade.cli \
   --audit-report ../quantcheck/resources/reports/sample_pass_audit_report.json \
   --strategy-file ../quantcheck/resources/reference/pass_regime_trend.py \
@@ -36,7 +39,7 @@ python3 -m venv .venv
 # Run the FastAPI server locally
 .venv/bin/uvicorn papertrade.api:app --reload --port 8010
 
-# Run lint & tests (16 tests)
+# Run lint & tests (17 tests)
 .venv/bin/ruff check .
 .venv/bin/pytest -v
 ```
