@@ -14,6 +14,7 @@ from papertrade.engine import ArenaEngine
 from papertrade.feed import generate_synthetic_l2_feed
 from papertrade.gate import GraduationResult, verify_quantcheck_report
 from papertrade.models import OrderBookSnapshot, OrderType, Side
+from papertrade.portfolio import MultiAssetArenaEngine, PortfolioConfig
 from papertrade.store import SessionStore
 from papertrade.strategy import (
     StrategyExecutionError,
@@ -23,7 +24,7 @@ from papertrade.strategy import (
 
 app = FastAPI(
     title="PaperTrade Arena API",
-    version="0.2.1",
+    version="0.3.0",
     description="Microstructure-aware L1/L2 forward-testing sandbox with QuantCheck graduation gate.",
 )
 
@@ -57,6 +58,15 @@ class CreateSessionRequest(BaseModel):
     n_ticks: int = Field(default=120, ge=10, le=5000)
 
 
+class CreatePortfolioSessionRequest(BaseModel):
+    config: PortfolioConfig
+    audit_report: dict[str, Any] | None = None
+    order_type: OrderType = OrderType.MARKET
+    allow_warning: bool = False
+    allow_unverified: bool = False
+    n_ticks: int = Field(default=120, ge=10, le=2000)
+
+
 class StepOrderRequest(BaseModel):
     snapshot: OrderBookSnapshot | None = None
     side: Side | None = None
@@ -67,7 +77,7 @@ class StepOrderRequest(BaseModel):
 
 @app.get("/api/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "service": "papertrade-arena", "version": "0.2.1"}
+    return {"status": "ok", "service": "papertrade-arena", "version": "0.3.0"}
 
 
 @app.post("/api/graduate", response_model=GraduationResult)
@@ -82,6 +92,63 @@ def graduate(req: GraduateRequest) -> GraduationResult:
 @app.get("/api/sessions")
 def list_sessions() -> list[dict[str, Any]]:
     return get_store().list_sessions()
+
+
+@app.post("/api/portfolio-sessions", status_code=status.HTTP_201_CREATED)
+def create_portfolio_session(req: CreatePortfolioSessionRequest) -> dict[str, Any]:
+    graduation: GraduationResult | None = None
+    if req.audit_report is not None:
+        graduation = verify_quantcheck_report(
+            req.audit_report,
+            allow_warning=req.allow_warning,
+            allow_unverified=req.allow_unverified,
+        )
+        if not graduation.admitted:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "message": "Strategy rejected by QuantCheck graduation gate.",
+                    "reasons": graduation.reasons,
+                },
+            )
+    elif not req.allow_unverified:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Provide a QuantCheck AuditReport v1.0.0 or set allow_unverified=true.",
+        )
+
+    feeds = {
+        sym.strip().upper(): generate_synthetic_l2_feed(
+            symbol=sym.strip().upper(),
+            n_ticks=req.n_ticks,
+            initial_mid=100.0 + 15.0 * idx,
+            tick_size=req.config.tick_size,
+            seed=req.config.seed + idx,
+            tick_interval_ms=req.config.tick_interval_ms,
+        )
+        for idx, sym in enumerate(req.config.symbols)
+    }
+    engine = MultiAssetArenaEngine(req.config)
+    result = engine.run_multi_symbol_replay(feeds, order_type=req.order_type)
+    session_id = str(uuid.uuid4())
+    grad_dict = graduation.model_dump() if graduation else None
+    get_store().save_session(
+        session_id=session_id,
+        config=result.config,
+        graduation=grad_dict,
+        metrics=result.metrics,
+        equity_curve=result.equity_curve,
+        orders=result.orders,
+        fills=result.fills,
+    )
+    return {
+        "session_id": session_id,
+        "graduation": grad_dict,
+        "metrics": result.metrics,
+        "attribution": result.attribution,
+        "equity_points": len(result.equity_curve),
+        "total_fills": len(result.fills),
+    }
 
 
 @app.post("/api/sessions", status_code=status.HTTP_201_CREATED)

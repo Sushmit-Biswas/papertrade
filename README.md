@@ -13,7 +13,8 @@
 | **Cancel-in-Flight Latency** | Both submissions and cancellations obey deterministic `SeedSequence` transit latency (`PENDING_CANCEL` until `cancel_activate_seq`), modeling **adverse-selection fills** while a cancel is in flight and queue-jump advancement once cancelled. | `papertrade/latency.py`, `papertrade/engine.py` |
 | **Sandboxed Strategy Adapter** | Runs graduated QuantCheck Python strategies (`generate_signals`) inside isolated `python -I` subprocesses with AST security gate, scrubbed env + native thread caps, and `25%/50%/75%` truncation + future-bar perturbation checks. | `papertrade/strategy.py` |
 | **Historical L2 CSV Loader** | Strict UTC/ISO8601, monotonic `seq`, non-crossed book, and multi-level depth loader (`load_l2_csv`) alongside the deterministic synthetic L2 feed. | `papertrade/loader.py`, `papertrade/feed.py` |
-| **SQLite Persistence, API & CLI** | Durable SQLite `SessionStore` (finite JSON, `allow_nan=False`), FastAPI endpoints (`GET /api/sessions`, `POST /api/sessions`, `POST /api/graduate`, `POST /api/sessions/{id}/step`), and CLI supporting `--strategy-file` & `--l2-csv`. | `papertrade/store.py`, `papertrade/api.py`, `papertrade/cli.py` |
+| **SQLite Persistence, API & CLI** | Durable SQLite `SessionStore` (finite JSON, `allow_nan=False`), FastAPI endpoints (`GET /api/sessions`, `POST /api/sessions`, `POST /api/portfolio-sessions`, `POST /api/graduate`, `POST /api/sessions/{id}/step`), and CLI supporting `--bundle`, `--strategy-file`, & `--l2-csv`. | `papertrade/store.py`, `papertrade/api.py`, `papertrade/cli.py` |
+| **Multi-Asset Shared Margin** | `MultiAssetArenaEngine` shares one cash pool and gross-leverage guard across synchronized multi-symbol L2 books with exact per-symbol PnL attribution (`sum(net_pnl_s) == final_equity - initial_cash`). | `papertrade/portfolio.py` |
 
 ---
 
@@ -39,7 +40,7 @@ python3 -m venv .venv
 # Run the FastAPI server locally
 .venv/bin/uvicorn papertrade.api:app --reload --port 8010
 
-# Run lint & tests (17 tests)
+# Run lint & tests (19 tests)
 .venv/bin/ruff check .
 .venv/bin/pytest -v
 ```
