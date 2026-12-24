@@ -94,3 +94,51 @@ def test_cli_replay_and_quantcheck_gate(tmp_path: Path) -> None:
     payload = json.loads(out_json.read_text(encoding="utf-8"))
     json.dumps(payload, allow_nan=False)
     assert "# PaperTrade Arena L2 Replay Report" in out_md.read_text(encoding="utf-8")
+
+
+def test_cli_bundle_handoff_admits_pass_and_rejects_fail(tmp_path: Path) -> None:
+    clean_code = (
+        "def generate_signals(df, params=None):\n"
+        "    p = params or {}\n"
+        "    f = df['close'].rolling(int(p.get('fast', 5)), min_periods=1).mean()\n"
+        "    s = df['close'].rolling(int(p.get('slow', 15)), min_periods=1).mean()\n"
+        "    return (f > s).astype(float).fillna(0.0)\n"
+    )
+    pass_bundle = tmp_path / "pass_bundle.json"
+    fail_bundle = tmp_path / "fail_bundle.json"
+    out_json = tmp_path / "bundle_out.json"
+    pass_bundle.write_text(
+        json.dumps(
+            {
+                "schema_version": "1.0.0",
+                "strategy_name": "pass_regime_trend",
+                "strategy_code": clean_code,
+                "default_params": {"fast": 5, "slow": 15},
+                "verdict": "PASS",
+                "audit_report": _pass_report(),
+            }
+        ),
+        encoding="utf-8",
+    )
+    fail_bundle.write_text(
+        json.dumps(
+            {
+                "schema_version": "1.0.0",
+                "strategy_name": "leaky_neg_shift",
+                "strategy_code": clean_code,
+                "default_params": {},
+                "verdict": "FAIL",
+                "audit_report": _fail_report(),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert cli_main(["--bundle", str(fail_bundle), "--ticks", "60"]) == 2
+    assert (
+        cli_main(["--bundle", str(pass_bundle), "--seed", "42", "--ticks", "80", "--output-json", str(out_json)])
+        == 0
+    )
+    payload = json.loads(out_json.read_text(encoding="utf-8"))
+    json.dumps(payload, allow_nan=False)
+    assert len(payload["equity_curve"]) == 80
